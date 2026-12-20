@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MiniOS | CPU Scheduling Simulator</title>
+<style>
+:root{--bg:#f4f7fb;--card:#fff;--ink:#172033;--muted:#667085;--accent:#315efb;--line:#e5eaf2;--good:#e8f7ef}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font-family:Inter,system-ui,Arial,sans-serif;color:var(--ink)}
+header{background:#111c35;color:white;padding:28px max(20px,calc((100% - 1120px)/2))}
+header h1{margin:0 0 6px;font-size:28px}header p{margin:0;color:#c9d4eb}
+main{max-width:1120px;margin:24px auto;padding:0 18px}.intro{color:var(--muted);margin:0 0 18px}
+.grid{display:grid;grid-template-columns:1fr 1.5fr;gap:18px}.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 4px 18px #1720330a}
+h2{font-size:18px;margin:0 0 14px}.row{display:flex;gap:10px;flex-wrap:wrap}label{font-size:13px;color:var(--muted);display:block;margin-bottom:5px}
+.field{flex:1;min-width:105px}input,select{width:100%;padding:10px;border:1px solid #cfd7e5;border-radius:8px;background:white;font:inherit}
+button{border:0;border-radius:8px;padding:10px 14px;background:var(--accent);color:white;font-weight:650;cursor:pointer}button.secondary{background:#e9eefc;color:#2447c7}button.danger{background:#fff0f0;color:#b42318}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.tablewrap{overflow:auto;margin-top:14px}table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:9px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--muted);font-weight:600}
+.results{margin-top:18px}.gantt{display:flex;overflow-x:auto;padding:10px 0 18px;gap:3px}.block{min-width:54px;text-align:center;padding:12px 7px;border-radius:7px;color:#172033;font-size:12px;font-weight:700;border:1px solid #d7def0}.block small{display:block;font-weight:500;margin-top:5px}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0}.metric{background:#f6f8fc;border-radius:10px;padding:12px}.metric b{font-size:20px;display:block}.metric span{font-size:12px;color:var(--muted)}
+.note{font-size:13px;color:var(--muted);line-height:1.5}.error{color:#b42318;font-size:13px;margin-top:8px}.pill{display:inline-block;background:var(--good);color:#147a43;border-radius:20px;padding:4px 9px;font-size:12px}
+footer{text-align:center;color:var(--muted);font-size:12px;padding:25px}
+@media(max-width:760px){.grid{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}}
+</style></head>
+<body>
+<header><h1>MiniOS — CPU Scheduling Simulator</h1><p>Explore how an operating system allocates CPU time to competing processes.</p></header>
+<main>
+<p class="intro">Enter processes, choose a scheduling algorithm, and inspect the execution timeline and performance metrics.</p>
+<div class="grid">
+<section class="card">
+<h2>1. Add a process</h2>
+<div class="row">
+<div class="field"><label>Process ID</label><input id="pid" value="P1" maxlength="8"></div>
+<div class="field"><label>Arrival time</label><input id="arrival" type="number" min="0" value="0"></div>
+<div class="field"><label>Burst time</label><input id="burst" type="number" min="1" value="5"></div>
+<div class="field"><label>Priority (lower = higher)</label><input id="priority" type="number" min="1" value="2"></div>
+</div>
+<div class="actions"><button onclick="addProcess()">Add process</button><button class="secondary" onclick="loadExample()">Load example</button><button class="danger" onclick="clearAll()">Clear all</button></div>
+<div id="message" class="error"></div>
+<div class="tablewrap"><table><thead><tr><th>PID</th><th>Arrival</th><th>Burst</th><th>Priority</th><th></th></tr></thead><tbody id="processRows"></tbody></table></div>
+<p class="note">Priority convention: a smaller number means a higher priority. Process IDs must be unique.</p>
+</section>
+<section class="card">
+<h2>2. Configure and run</h2>
+<div class="row">
+<div class="field" style="min-width:190px"><label>Scheduling algorithm</label><select id="algorithm" onchange="toggleQuantum()"><option value="FCFS">FCFS — First Come First Serve</option><option value="SJF">SJF — Non-preemptive</option><option value="PRIORITY">Priority — Non-preemptive</option><option value="RR">Round Robin</option></select></div>
+<div class="field" id="quantumField" style="display:none"><label>Time quantum</label><input id="quantum" type="number" min="1" value="2"></div>
+</div>
+<div class="actions"><button onclick="runSimulation()">Run simulation</button></div>
+<div id="summary" class="results"><p class="note">Your Gantt chart and metrics will appear here.</p></div>
+</section></div>
+<section class="card results"><h2>3. Results and process metrics</h2><div id="resultTable"><p class="note">Run a simulation to calculate completion, turnaround, waiting, and response times.</p></div></section>
+<section class="card results"><h2>How to interpret the results</h2>
+<p class="note"><b>Completion Time (CT):</b> time at which a process finishes. <b>Turnaround Time (TAT):</b> CT − Arrival Time. <b>Waiting Time (WT):</b> TAT − Burst Time. <b>Response Time (RT):</b> first CPU start − Arrival Time. The Gantt chart shows the order and duration of CPU execution. Idle periods are shown when no process has arrived.</p>
+</section>
+</main><footer>MiniOS course project • CPU Scheduling Concepts • Runs locally in your browser</footer>
+<script>
+let processes=[];
+const $=id=>document.getElementById(id);
+function msg(t){$('message').textContent=t}
+function toggleQuantum(){$('quantumField').style.display=$('algorithm').value==='RR'?'block':'none'}
+function addProcess(){
+ const p={id:$('pid').value.trim(),at:Number($('arrival').value),bt:Number($('burst').value),pr:Number($('priority').value)};
+ if(!p.id){msg('Enter a process ID.');return}
+ if(processes.some(x=>x.id===p.id)){msg('Process ID must be unique.');return}
+ if(!Number.isInteger(p.at)||p.at<0||!Number.isInteger(p.bt)||p.bt<1||!Number.isInteger(p.pr)||p.pr<1){msg('Use whole numbers: arrival ≥ 0, burst ≥ 1, priority ≥ 1.');return}
+ processes.push(p);msg('');renderProcesses();$('pid').value='P'+(processes.length+1);
+}
+function removeProcess(id){processes=processes.filter(p=>p.id!==id);renderProcesses()}
+function renderProcesses(){$('processRows').innerHTML=processes.map(p=>`<tr><td>${esc(p.id)}</td><td>${p.at}</td><td>${p.bt}</td><td>${p.pr}</td><td><button class="danger" onclick="removeProcess('${esc(p.id)}')">Remove</button></td></tr>`).join('')}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function loadExample(){processes=[{id:'P1',at:0,bt:5,pr:2},{id:'P2',at:1,bt:3,pr:1},{id:'P3',at:2,bt:8,pr:3},{id:'P4',at:3,bt:6,pr:2}];renderProcesses();msg('Example processes loaded.')}
+function clearAll(){processes=[];renderProcesses();$('summary').innerHTML='<p class="note">Your Gantt chart and metrics will appear here.</p>';$('resultTable').innerHTML='<p class="note">Run a simulation to calculate metrics.</p>';msg('')}
+function runSimulation(){
+ if(!processes.length){msg('Add at least one process first.');return}
+ let alg=$('algorithm').value,q=Number($('quantum').value);
+ if(alg==='RR'&&(!Number.isInteger(q)||q<1)){msg('Time quantum must be a positive whole number.');return}
+ msg('');
+ let jobs=processes.map(p=>({...p,remaining:p.bt,first:null,ct:0})), timeline=[],time=0;
+ const push=(p,start,end)=>{if(end>start)timeline.push({id:p?p.id:'Idle',start,end})};
+ if(alg==='FCFS'||alg==='SJF'||alg==='PRIORITY'){
+   let done=new Set();
+   while(done.size<jobs.length){
+     let ready=jobs.filter(p=>!done.has(p.id)&&p.at<=time);
+     if(!ready.length){let next=Math.min(...jobs.filter(p=>!done.has(p.id)).map(p=>p.at));push(null,time,next);time=next;ready=jobs.filter(p=>!done.has(p.id)&&p.at<=time)}
+     ready.sort((a,b)=>alg==='FCFS'?(a.at-b.at||processes.indexOf(a)-processes.indexOf(b)):alg==='SJF'?(a.bt-b.bt||a.at-b.at):(a.pr-b.pr||a.at-b.at));
+     let p=ready[0];p.first=time;let start=time;time+=p.bt;p.ct=time;push(p,start,time);done.add(p.id);
+   }
+ } else {
+   let queue=[],pending=[...jobs].sort((a,b)=>a.at-b.at||processes.indexOf(a)-processes.indexOf(b)),idx=0;
+   while(idx<pending.length||queue.length){
+     if(!queue.length&&idx<pending.length&&time<pending[idx].at){push(null,time,pending[idx].at);time=pending[idx].at}
+     while(idx<pending.length&&pending[idx].at<=time)queue.push(pending[idx++]);
+     let p=queue.shift(),start=time;if(p.first===null)p.first=time;
+     let run=Math.min(q,p.remaining);time+=run;p.remaining-=run;push(p,start,time);
+     while(idx<pending.length&&pending[idx].at<=time)queue.push(pending[idx++]);
+     if(p.remaining>0)queue.push(p);else p.ct=time;
+   }
+ }
+ const rows=jobs.map(p=>({...p,tat:p.ct-p.at,wt:p.ct-p.at-p.bt,rt:p.first-p.at}));
+ const avg=k=>rows.reduce((s,p)=>s+p[k],0)/rows.length;
+ let busy=rows.reduce((s,p)=>s+p.bt,0),total=time;
+ const palette=['#dce8ff','#dff5e8','#ffedcf','#f4e2ff','#ffe2e6','#d9f3f5'];
+ $('summary').innerHTML=`<div class="pill">${alg==='RR'?'Round Robin (q='+q+')':alg}</div><div class="gantt">${timeline.map((b,i)=>`<div class="block" style="background:${b.id==='Idle'?'#eef0f4':palette[processes.findIndex(p=>p.id===b.id)%palette.length]};min-width:${Math.max(54,(b.end-b.start)*35)}px">${esc(b.id)}<small>${b.start} → ${b.end}</small></div>`).join('')}</div><div class="metrics"><div class="metric"><b>${avg('wt').toFixed(2)}</b><span>Average waiting time</span></div><div class="metric"><b>${avg('tat').toFixed(2)}</b><span>Average turnaround time</span></div><div class="metric"><b>${(busy/total*100).toFixed(1)}%</b><span>CPU utilization</span></div></div><p class="note">Total elapsed time: ${total} time units • Busy CPU time: ${busy} time units</p>`;
+ $('resultTable').innerHTML=`<div class="tablewrap"><table><thead><tr><th>Process</th><th>Completion</th><th>Turnaround</th><th>Waiting</th><th>Response</th></tr></thead><tbody>${rows.map(p=>`<tr><td>${esc(p.id)}</td><td>${p.ct}</td><td>${p.tat}</td><td>${p.wt}</td><td>${p.rt}</td></tr>`).join('')}</tbody><tfoot><tr><th>Average</th><th>—</th><th>${avg('tat').toFixed(2)}</th><th>${avg('wt').toFixed(2)}</th><th>${avg('rt').toFixed(2)}</th></tr></tfoot></table></div>`;
+}
+loadExample();toggleQuantum();
+</script></body></html>
